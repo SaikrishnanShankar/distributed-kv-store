@@ -1,0 +1,12 @@
+apiVersion: v2
+name: kvstore
+description: Distributed Key-Value Store with consistent hashing and replication
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - kvstore
+  - distributed
+  - storage
+maintainers:
+  - name: SaikrishnanShankar

@@ -1,0 +1,44 @@
+replicaCount: 3
+
+image:
+  repository: kvstore
+  tag: latest
+  pullPolicy: IfNotPresent
+
+server:
+  grpcPort: 7001
+  metricsPort: 9090
+  replicationFactor: 3
+  vnodes: 150
+  wal:
+    enabled: true
+    storageSize: 1Gi
+
+gateway:
+  enabled: true
+  replicaCount: 2
+  httpPort: 8080
+  service:
+    type: NodePort
+    nodePort: 30080
+
+resources:
+  server:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+  gateway:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: false   # set true if Prometheus Operator is installed

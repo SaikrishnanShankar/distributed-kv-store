@@ -1,0 +1,110 @@
+version: "3.9"
+
+# Local 3-node cluster + gateway + Prometheus + Grafana.
+# Run: docker compose up
+# Stop: docker compose down -v
+
+services:
+
+  # ── KV Store nodes ───────────────────────────────────────────────────────────
+
+  node1:
+    build: .
+    command: >
+      ./kvstore-server
+      --node-id=node1
+      --addr=:7001
+      --wal=/data/node1.wal
+      --peers=node2:7001,node3:7001
+      --metrics-addr=:9090
+    ports:
+      - "7001:7001"
+      - "9091:9090"   # Prometheus scrape: node1 on host:9091
+    volumes:
+      - node1-data:/data
+    networks: [kvnet]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/metrics"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  node2:
+    build: .
+    command: >
+      ./kvstore-server
+      --node-id=node2
+      --addr=:7001
+      --wal=/data/node2.wal
+      --peers=node1:7001,node3:7001
+      --metrics-addr=:9090
+    ports:
+      - "7002:7001"
+      - "9092:9090"
+    volumes:
+      - node2-data:/data
+    networks: [kvnet]
+
+  node3:
+    build: .
+    command: >
+      ./kvstore-server
+      --node-id=node3
+      --addr=:7001
+      --wal=/data/node3.wal
+      --peers=node1:7001,node2:7001
+      --metrics-addr=:9090
+    ports:
+      - "7003:7001"
+      - "9093:9090"
+    volumes:
+      - node3-data:/data
+    networks: [kvnet]
+
+  # ── REST gateway ─────────────────────────────────────────────────────────────
+
+  gateway:
+    build: .
+    entrypoint: ["./kvstore-gateway"]
+    command: >
+      --http-addr=:8080
+      --grpc-addr=node1:7001
+    ports:
+      - "8080:8080"
+    depends_on: [node1]
+    networks: [kvnet]
+
+  # ── Observability ─────────────────────────────────────────────────────────────
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9099:9090"
+    networks: [kvnet]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+    volumes:
+      - ./monitoring/grafana-provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [kvnet]
+
+networks:
+  kvnet:
+
+volumes:
+  node1-data:
+  node2-data:
+  node3-data:
+  grafana-data:

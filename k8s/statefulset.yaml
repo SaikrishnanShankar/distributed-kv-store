@@ -1,0 +1,74 @@
+# StatefulSet — not Deployment — because KV store nodes need:
+# 1. Stable network identity: pod-0, pod-1, pod-2 (used for peer discovery)
+# 2. Stable persistent storage: each pod gets its own PVC for the WAL
+# 3. Ordered startup: pod-0 starts first, gossip bootstraps cleanly
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kvstore
+  labels:
+    app: kvstore
+spec:
+  serviceName: kvstore-headless   # required for stable DNS: kvstore-0.kvstore-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: kvstore
+  template:
+    metadata:
+      labels:
+        app: kvstore
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port:   "9090"
+        prometheus.io/path:   "/metrics"
+    spec:
+      containers:
+        - name: kvstore
+          image: kvstore:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - ./kvstore-server
+            - --node-id=$(POD_NAME)
+            - --addr=:7001
+            - --wal=/data/kvstore.wal
+            - --metrics-addr=:9090
+            - --peers=kvstore-0.kvstore-headless:7001,kvstore-1.kvstore-headless:7001,kvstore-2.kvstore-headless:7001
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: grpc
+              containerPort: 7001
+            - name: metrics
+              containerPort: 9090
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu:    "100m"
+              memory: "128Mi"
+            limits:
+              cpu:    "500m"
+              memory: "512Mi"
+          readinessProbe:
+            grpc:
+              port: 7001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            grpc:
+              port: 7001
+            initialDelaySeconds: 15
+            periodSeconds: 20
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

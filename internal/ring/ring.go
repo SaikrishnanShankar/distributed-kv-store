@@ -28,9 +28,10 @@
 package ring
 
 import (
+	"crypto/md5"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"sort"
 	"sync"
 )
@@ -242,23 +243,31 @@ func (r *Ring) VnodeCount() int {
 	return r.vnodes // immutable after construction, no lock needed
 }
 
-// hash computes a 32-bit FNV-1a hash of key.
+// hash computes a 32-bit hash of key using the first 4 bytes of MD5.
 //
-// Why FNV-1a?
-//   - Standard library: zero dependencies (hash/fnv)
-//   - Fast: one XOR + multiply per byte, no table lookups
-//   - Good avalanche: "node1:7001#0" and "node1:7001#1" hash very differently
-//   - 32-bit is enough for a ring with ≤4 billion positions; 64-bit would
-//     give more space but cost more memory in the sorted slice
+// Why MD5 and not FNV-1a?
+// FNV-1a has poor avalanche for inputs that share a long common prefix and
+// differ only in a sequential suffix — exactly the pattern our vnode keys
+// follow ("node1:7001#0", "node1:7001#1", ..., "node1:7001#149"). In
+// practice, the 150 vnode hashes cluster on the ring, causing one physical
+// node to own 60%+ of the keyspace instead of ~33%.
 //
-// Alternatives considered:
-//   - CRC32: slightly worse distribution for short strings
-//   - xxHash: faster but requires an external dependency
-//   - MD5/SHA1: cryptographic strength we don't need, and slower
-//   - Jump consistent hash (Google, 2014): O(ln N) lookup but doesn't support
-//     arbitrary node removal — unsuitable for our failure-tolerance requirement
+// MD5 has proper full avalanche: a 1-bit change in input flips ~50% of
+// output bits. This spreads the 150 vnodes uniformly across the ring.
+//
+// We use only the first 4 bytes of the 16-byte MD5 digest as a uint32.
+// 2^32 = 4 billion ring positions is more than sufficient.
+//
+// Performance note: MD5 is ~3-5x slower than FNV-1a for short strings, but
+// hash() is called only during AddNode/RemoveNode (rare topology changes),
+// not on the GetNode hot path. The distribution correctness is worth it.
+//
+// Alternatives:
+//   - xxHash32/MurmurHash3: better speed, same distribution — but require
+//     external dependencies; not worth it for ring-position hashing
+//   - FNV with a randomized vnode key scheme: works but fragile
+//   - Jump consistent hash (Google 2014): O(ln N) but doesn't support removal
 func hash(key string) uint32 {
-	h := fnv.New32a()
-	h.Write([]byte(key))
-	return h.Sum32()
+	sum := md5.Sum([]byte(key))
+	return binary.BigEndian.Uint32(sum[:4])
 }

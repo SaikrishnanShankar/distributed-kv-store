@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-kvstore
+  labels:
+    app: {{ .Release.Name }}-kvstore
+spec:
+  serviceName: {{ .Release.Name }}-kvstore-headless
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-kvstore
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-kvstore
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.server.metricsPort }}"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: kvstore
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - ./kvstore-server
+            - --node-id=$(POD_NAME)
+            - --addr=:{{ .Values.server.grpcPort }}
+            - --wal=/data/kvstore.wal
+            - --metrics-addr=:{{ .Values.server.metricsPort }}
+            - --replication-factor={{ .Values.server.replicationFactor }}
+            - --vnodes={{ .Values.server.vnodes }}
+            {{- $peers := list }}
+            {{- range $i := until (int .Values.replicaCount) }}
+            {{- $peers = append $peers (printf "%s-kvstore-%d.%s-kvstore-headless:%d" $.Release.Name $i $.Release.Name (int $.Values.server.grpcPort)) }}
+            {{- end }}
+            - --peers={{ join "," $peers }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.server.grpcPort }}
+            - name: metrics
+              containerPort: {{ .Values.server.metricsPort }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            {{- toYaml .Values.resources.server | nindent 12 }}
+          readinessProbe:
+            grpc:
+              port: {{ .Values.server.grpcPort }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.server.wal.storageSize }}

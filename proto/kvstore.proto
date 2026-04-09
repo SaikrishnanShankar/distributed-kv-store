@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package kvstore.v1;
 
-option go_package = "github.com/SaikrishnanShankar/distributed-kv-store/proto/kvstore/v1;kvstorev1";
+option go_package = "github.com/SaikrishnanShankar/distributed-kv-store/proto;kvstorev1";
 
 // KVStoreService is the primary client-facing API.
 // Accessed by applications that need to Get/Put/Delete keys.
@@ -25,6 +25,10 @@ service InternalService {
 
   // NodeInfo returns metadata about a node (used by gossip health checks).
   rpc NodeInfo(NodeInfoRequest) returns (NodeInfoResponse);
+
+  // Gossip exchanges membership tables between two nodes.
+  // Each node sends its full view of the cluster; the receiver merges it.
+  rpc Gossip(GossipMessage) returns (GossipMessage);
 
   // Transfer streams key-value pairs during key migration (e.g., when a
   // new node joins and needs to take ownership of some key ranges).
@@ -127,4 +131,18 @@ message TransferEntry {
 
 message TransferResponse {
   int64 keys_received = 1;
+}
+
+// ── Gossip messages ───────────────────────────────────────────────────────────
+
+// GossipMessage carries a node's full view of cluster membership.
+// Each node periodically sends this to a random peer and merges the response.
+message GossipMessage {
+  repeated MemberInfo members = 1;
+}
+
+message MemberInfo {
+  string addr      = 1; // "host:port"
+  uint64 heartbeat = 2; // monotonically increasing counter
+  string status    = 3; // "alive", "suspect", "dead"
 }
