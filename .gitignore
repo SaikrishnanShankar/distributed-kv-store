@@ -1,0 +1,8 @@
+bin/
+*.pb.go
+*.pb.gw.go
+vendor/
+.DS_Store
+*.test
+*.out
+coverage.html

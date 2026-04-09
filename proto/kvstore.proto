@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package kvstore.v1;
+
+option go_package = "github.com/SaikrishnanShankar/distributed-kv-store/proto/kvstore/v1;kvstorev1";
+
+// KVStoreService is the primary client-facing API.
+// Accessed by applications that need to Get/Put/Delete keys.
+service KVStoreService {
+  rpc Get(GetRequest)       returns (GetResponse);
+  rpc Put(PutRequest)       returns (PutResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  rpc List(ListRequest)     returns (ListResponse);
+
+  // Watch streams key events to the client (pub/sub style).
+  // Useful for cache invalidation, configuration watching, etc.
+  rpc Watch(WatchRequest) returns (stream WatchEvent);
+}
+
+// InternalService handles node-to-node communication.
+// Not exposed externally — only reachable within the cluster network.
+service InternalService {
+  // Replicate replicates a single write to a follower node.
+  rpc Replicate(ReplicateRequest) returns (ReplicateResponse);
+
+  // NodeInfo returns metadata about a node (used by gossip health checks).
+  rpc NodeInfo(NodeInfoRequest) returns (NodeInfoResponse);
+
+  // Transfer streams key-value pairs during key migration (e.g., when a
+  // new node joins and needs to take ownership of some key ranges).
+  rpc Transfer(stream TransferEntry) returns (TransferResponse);
+}
+
+// ── Client-facing messages ────────────────────────────────────────────────────
+
+message GetRequest {
+  string key = 1;
+}
+
+message GetResponse {
+  string key       = 1;
+  bytes  value     = 2;
+  bool   found     = 3;
+  int64  expires_at_unix = 4; // Unix timestamp; 0 = no TTL
+  string served_by = 5;       // node address that handled the request
+}
+
+message PutRequest {
+  string key         = 1;
+  bytes  value       = 2;
+  int64  ttl_seconds = 3; // 0 = no expiry
+}
+
+message PutResponse {
+  bool             success      = 1;
+  string           primary_node = 2;
+  repeated string  replica_nodes = 3;
+}
+
+message DeleteRequest {
+  string key = 1;
+}
+
+message DeleteResponse {
+  bool deleted = 1;
+}
+
+message ListRequest {
+  string prefix = 1;   // return only keys with this prefix
+  int32  limit  = 2;   // max keys to return; 0 = server default (100)
+  string cursor = 3;   // pagination: pass next_cursor from previous response
+}
+
+message ListResponse {
+  repeated string keys        = 1;
+  string          next_cursor = 2; // empty string = no more pages
+}
+
+message WatchRequest {
+  string key_prefix = 1; // watch all keys under this prefix
+}
+
+message WatchEvent {
+  enum EventType {
+    EVENT_TYPE_UNSPECIFIED = 0;
+    EVENT_TYPE_PUT         = 1;
+    EVENT_TYPE_DELETE      = 2;
+    EVENT_TYPE_EXPIRE      = 3; // TTL-triggered deletion
+  }
+  EventType type  = 1;
+  string    key   = 2;
+  bytes     value = 3; // empty for DELETE/EXPIRE events
+}
+
+// ── Internal replication messages ────────────────────────────────────────────
+
+message ReplicateRequest {
+  string key         = 1;
+  bytes  value       = 2;
+  int64  ttl_seconds = 3;
+  bool   is_delete   = 4;
+  int64  version     = 5; // logical clock — used for last-write-wins conflict resolution
+}
+
+message ReplicateResponse {
+  bool success = 1;
+}
+
+message NodeInfoRequest {}
+
+message NodeInfoResponse {
+  string node_id        = 1;
+  string address        = 2;
+  string status         = 3; // "healthy", "degraded", "leaving"
+  int64  key_count      = 4;
+  int64  uptime_seconds = 5;
+  string version        = 6; // binary version, for rolling upgrades
+}
+
+// TransferEntry is one key-value pair streamed during key migration.
+message TransferEntry {
+  string key         = 1;
+  bytes  value       = 2;
+  int64  ttl_seconds = 3;
+  int64  version     = 4;
+}
+
+message TransferResponse {
+  int64 keys_received = 1;
+}

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go mod:*)",
+      "Read(//usr/local/go/bin/**)",
+      "Read(//opt/homebrew/bin/**)",
+      "Read(//Users/saikrishnans/go/**)",
+      "Read(//opt/homebrew/Cellar/**)",
+      "Read(//usr/local/**)"
+    ]
+  }
+}
