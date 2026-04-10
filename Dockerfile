@@ -11,6 +11,9 @@
 # ── Stage 1: build ────────────────────────────────────────────────────────────
 FROM golang:1.23-alpine AS builder
 
+# protoc + make are needed to generate proto files before building.
+RUN apk --no-cache add protobuf make
+
 WORKDIR /app
 
 # Copy dependency files first so Docker can cache this layer.
@@ -18,7 +21,14 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 
+# Install protoc Go plugins (uses the module cache from go mod download).
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@latest && \
+    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+
 COPY . .
+
+# Generate protobuf Go code (*.pb.go are gitignored, so must be generated here).
+RUN make proto
 
 # CGO_ENABLED=0: pure Go binary (no C dependencies) — required for Alpine/scratch.
 # -ldflags="-s -w": strip debug symbols → ~30% smaller binary.
