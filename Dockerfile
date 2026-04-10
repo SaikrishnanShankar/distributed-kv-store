@@ -22,8 +22,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Install protoc Go plugins (uses the module cache from go mod download).
-RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@latest && \
-    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.35.2 && \
+    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
 
 COPY . .
 
