@@ -9,7 +9,7 @@
 # at only ~5MB overhead. Good tradeoff for a portfolio project.
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────
-FROM golang:1.22-alpine AS builder
+FROM golang:1.23-alpine AS builder
 
 WORKDIR /app
 
